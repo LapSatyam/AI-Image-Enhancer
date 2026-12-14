@@ -1,1 +1,13 @@
 @import "tailwindcss";
+
+@utility center{
+    @apply flex justify-center items-center;
+}
+@utility full{
+    @apply h-full w-full;
+}
+
+@utility pill{
+    @apply cursor-pointer rounded-full font-semibold hover:-translate-y-0.5 active:translate-y-0.5 transition ease-in shadow-md hover:shadow-lg active:shadow-md inset-shadow-sm;
+}
+

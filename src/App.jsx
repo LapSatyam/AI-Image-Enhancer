@@ -1,8 +1,7 @@
+import Home from "./components/Home";
 
 const App = () => {
-  return (
-    <div>App</div>
-  )
-}
+  return <Home />;
+};
 
-export default App
+export default App;
