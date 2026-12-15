@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as ort from "onnxruntime-web";
 
 const Home = () => {
   const [img, setImg] = useState(null);
   const [imgBitMap, setImgBitMap] = useState(null);
   const [preview, setPreview] = useState(null);
 
+  const canvasRef = useRef(null);
+  const inputTensorRef = useRef(null);
+
+  // 1. Create and revoke object URL for the <img> preview
   useEffect(() => {
     if (!img) {
       setPreview(null);
@@ -17,13 +22,14 @@ const Home = () => {
     return () => URL.revokeObjectURL(objectURL);
   }, [img]);
 
+  // 2. Decode the File into an ImageBitmap asynchronously
   useEffect(() => {
     if (!img) {
       setImgBitMap(null);
       return;
     }
 
-    let bitmap,
+    let bitmap = null,
       isCancelled = false;
 
     const processImage = async () => {
@@ -48,13 +54,80 @@ const Home = () => {
     };
   }, [img]);
 
+  // 3. Draw onto the canvas ONLY after imgBitMap is ready
+  useEffect(() => {
+    const canvasEle = canvasRef.current;
+    if (!canvasEle) return;
+
+    const ctx = canvasEle.getContext("2d", { willReadFrequently: true });
+
+    if (!ctx) return;
+
+    if (!imgBitMap) {
+      return ctx.clearRect(0, 0, canvasEle.width, canvasEle.height);
+    }
+
+    // Match internal canvas resolution to the actual image dimensions
+    canvasEle.width = imgBitMap.width;
+    canvasEle.height = imgBitMap.height;
+
+    ctx.drawImage(imgBitMap, 0, 0);
+
+    // Convert/normalize RGBA data to Float32Array  0-1
+    const normalizeRGB = () => {
+      if (!canvas.current || !imgBitMap) return;
+
+      const { data } = ctx.getImageData(
+        0,
+        0,
+        canvas.current.width,
+        canvas.current.height,
+      );
+
+      const pixelCount = data.length / 4;
+      const floats = new Float32Array(pixelCount * 3);
+
+      for (let i = 0; i < pixelCount; i++) {
+        const rgbaIdx = i * 4;
+
+        floats[i] = data[rgbaIdx] / 255; // R
+        floats[i + pixelCount] = data[rgbaIdx + 1] / 255; // G
+        floats[i + 2 * pixelCount] = data[rgbaIdx + 2] / 255; // B
+      }
+
+      return floats;
+    };
+
+    const float32Data = normalizeRGB();
+
+    const inputTensor = new ort.Tensor("float32", float32Data, [
+      1,
+      3,
+      imgBitMap.height,
+      imgBitMap.width,
+    ]);
+
+    inputTensorRef.current = inputTensor;
+  }, [imgBitMap]);
+
   const handleEnhance = () => {
-    console.log(imgBitMap);
+    if (!canvas.current || !imgBitMap) return;
+
+    const ctx = canvas.current.getContext("2d");
+    const imageData = ctx.getImageData(
+      0,
+      0,
+      canvas.current.width,
+      canvas.current.height,
+    );
+
+    console.log(imageData.data[0]);
   };
 
   return (
     <>
       <main className="min-h-screen w-full center flex-col gap-10  bg-gray-900 text-white">
+        {/* Section 1 */}
         <section className="flex flex-col gap-2 justify-center items-center">
           <label
             htmlFor="uploadImg"
@@ -63,7 +136,13 @@ const Home = () => {
             <span>Upload an Image</span>
             <input
               onChange={({ target }) => {
-                setImg(target.files[0]);
+                if (target.files?.[0]) {
+                  setImgBitMap(null);
+                  inputTensorRef.current = null;
+                  setImg(target.files[0]);
+                }
+
+                target.value = "";
               }}
               hidden
               type="file"
@@ -80,21 +159,31 @@ const Home = () => {
           </h2>
         </section>
 
-        <section className="h-80 w-10/12 grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="col-span-1  overflow-hidden ">
+        {/* Section 2 */}
+        <section className="h-90 w-full grid grid-cols-1 md:grid-cols-3  gap-4 px-2">
+          {/* Preview Image */}
+          <div className="col-span-1 overflow-hidden ">
             {preview ? (
-              <img
-                src={preview}
-                className="max-h-full max-w-full object-cover rounded-xl"
-              />
+              <img src={preview} className="h-full w-full object-contain" />
             ) : (
               <div className="full center">No Image to preview</div>
             )}
           </div>
+
+          {/* Canvas Image */}
+          <div className="col-span-1 overflow-hidden ">
+            <canvas
+              ref={canvasRef}
+              className="h-full w-full object-contain"
+            ></canvas>
+          </div>
+
+          {/* Enhanced Image */}
           <div className="col-span-1 center">Not Enhanced</div>
         </section>
 
-        <div className="w-full h-auto center">
+        {/* Section 3 */}
+        <section className="w-full h-auto center">
           <button
             onClick={handleEnhance}
             disabled={!imgBitMap}
@@ -103,7 +192,7 @@ const Home = () => {
           >
             Enhance
           </button>
-        </div>
+        </section>
       </main>
     </>
   );
