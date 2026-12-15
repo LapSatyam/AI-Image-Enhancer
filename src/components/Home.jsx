@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import * as ort from "onnxruntime-web";
 
+const modelPath = "/model/RealESRGAN_x4plus.onnx";
+
 const Home = () => {
   const [img, setImg] = useState(null);
   const [imgBitMap, setImgBitMap] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [modelStatus, setModelStatus] = useState("not loaded");
+  const [modelError, setModelError] = useState("");
 
   const canvasRef = useRef(null);
   const inputTensorRef = useRef(null);
+  const modelSessionRef = useRef(null);
 
   // 1. Create and revoke object URL for the <img> preview
   useEffect(() => {
@@ -75,13 +80,13 @@ const Home = () => {
 
     // Convert/normalize RGBA data to Float32Array  0-1
     const normalizeRGB = () => {
-      if (!canvas.current || !imgBitMap) return;
+      if (!canvasRef.current || !imgBitMap) return;
 
       const { data } = ctx.getImageData(
         0,
         0,
-        canvas.current.width,
-        canvas.current.height,
+        canvasRef.current.width,
+        canvasRef.current.height,
       );
 
       const pixelCount = data.length / 4;
@@ -110,23 +115,36 @@ const Home = () => {
     inputTensorRef.current = inputTensor;
   }, [imgBitMap]);
 
+  const handleLoadModel = async () => {
+    if (modelSessionRef.current) return;
+
+    setModelStatus("loading");
+    setModelError("");
+
+    try {
+      modelSessionRef.current = await ort.InferenceSession.create(modelPath);
+
+      setModelStatus("ready");
+
+      console.log("Model loaded:", modelSessionRef.current);
+    } catch (err) {
+      console.error("Error loading ONNX model:", err);
+
+      setModelError(err.message);
+      setModelStatus("error");
+    }
+  };
+
   const handleEnhance = () => {
-    if (!canvas.current || !imgBitMap) return;
-
-    const ctx = canvas.current.getContext("2d");
-    const imageData = ctx.getImageData(
-      0,
-      0,
-      canvas.current.width,
-      canvas.current.height,
-    );
-
-    console.log(imageData.data[0]);
+    if (!canvasRef.current || !imgBitMap) return;
   };
 
   return (
     <>
       <main className="min-h-screen w-full center flex-col gap-10  bg-gray-900 text-white">
+        <div className="absolute top-1 right-2 font-semibold p-3 capitalize">
+          Model Status: {modelStatus}
+        </div>
         {/* Section 1 */}
         <section className="flex flex-col gap-2 justify-center items-center">
           <label
@@ -183,7 +201,7 @@ const Home = () => {
         </section>
 
         {/* Section 3 */}
-        <section className="w-full h-auto center">
+        <section className="w-full h-auto center gap-5">
           <button
             onClick={handleEnhance}
             disabled={!imgBitMap}
@@ -191,6 +209,14 @@ const Home = () => {
           py-2 bg-cyan-500 inset-shadow-cyan-200 shadow-cyan-500/60 "
           >
             Enhance
+          </button>
+
+          <button
+            onClick={handleLoadModel}
+            disabled={modelStatus === "loading"}
+            className="pill font-sans text-xl px-6 py-2 disable bg-amber-400 inset-shadow-amber-200 shadow-amber-400/60"
+          >
+            Load Model
           </button>
         </section>
       </main>
