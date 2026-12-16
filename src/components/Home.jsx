@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as ort from "onnxruntime-web";
 
+ort.env.wasm.proxy = true;
+
 const modelPath = "/model/RealESRGAN_x4plus.onnx";
 
 const Home = () => {
@@ -9,6 +11,7 @@ const Home = () => {
   const [preview, setPreview] = useState(null);
   const [modelStatus, setModelStatus] = useState("not loaded");
   const [modelError, setModelError] = useState("");
+  const [outputTensor, setOutputTensor] = useState(null);
 
   const canvasRef = useRef(null);
   const inputTensorRef = useRef(null);
@@ -115,6 +118,50 @@ const Home = () => {
     inputTensorRef.current = inputTensor;
   }, [imgBitMap]);
 
+  useEffect(() => {
+    if (!outputTensor) return;
+
+    const output = outputTensor;
+
+    const outputData = output.data;
+    const [batch, channels, height, width] = output.dims;
+
+    if (batch !== 1 || channels !== 3) {
+      console.error("Unexpected output tensor dimensions:", output.dims);
+      return;
+    }
+    if (height <= 0 || width <= 0) {
+      console.error("Invalid output dimensions:", output.dims);
+      return;
+    }
+
+    const rgbaData = new Uint8ClampedArray(width * height * 4);
+
+    for (let i = 0; i < width * height; i++) {
+      const r = outputData[i];
+      const g = outputData[i + width * height];
+      const b = outputData[i + width * height * 2];
+
+      const pixelIndex = i * 4;
+
+      rgbaData[pixelIndex] = Math.round(Math.max(0, Math.min(1, r)) * 255);
+      rgbaData[pixelIndex + 1] = Math.round(Math.max(0, Math.min(1, g)) * 255);
+      rgbaData[pixelIndex + 2] = Math.round(Math.max(0, Math.min(1, b)) * 255);
+      rgbaData[pixelIndex + 3] = 255;
+    }
+
+    const imageData = new ImageData(rgbaData, width, height);
+
+    const canvas = canvasRef.current;
+
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.putImageData(imageData, 0, 0);
+  }, [outputTensor]);
+
   const handleLoadModel = async () => {
     if (modelSessionRef.current) return;
 
@@ -135,8 +182,61 @@ const Home = () => {
     }
   };
 
-  const handleEnhance = () => {
-    if (!canvasRef.current || !imgBitMap) return;
+  const handleEnhance = async () => {
+    console.log("1. Enhance started");
+
+    if (
+      !canvasRef.current ||
+      !imgBitMap ||
+      !inputTensorRef.current ||
+      !modelSessionRef.current
+    )
+      return;
+
+    try {
+      const session = modelSessionRef.current;
+
+      console.log("2. Preparing input");
+
+      const feeds = prepareInput();
+
+      console.log("3. Input prepared");
+
+      console.log("4. Starting inference");
+
+      const startTime = performance.now();
+
+      const results = await session.run(feeds);
+
+      console.log(
+        "5. Inference completed in:",
+        (performance.now() - startTime) / 1000,
+        "seconds",
+      );
+
+      const outputName = session.outputNames[0];
+
+      const outputTensor = results[outputName];
+
+      setOutputTensor(outputTensor);
+    } catch (err) {
+      console.error("Inference failed:", err);
+    }
+  };
+
+  const prepareInput = () => {
+    if (!inputTensorRef.current) return;
+
+    const inputTensor = inputTensorRef.current;
+    const session = modelSessionRef.current;
+
+    const inputName = session.inputNames[0];
+
+    const feeds = {
+      [inputName]: inputTensor,
+    };
+
+    return feeds;
   };
 
   return (
@@ -178,7 +278,7 @@ const Home = () => {
         </section>
 
         {/* Section 2 */}
-        <section className="h-90 w-full grid grid-cols-1 md:grid-cols-3  gap-4 px-2">
+        <section className="h-90 w-full grid grid-cols-1 md:grid-cols-2  gap-4 px-2">
           {/* Preview Image */}
           <div className="col-span-1 overflow-hidden ">
             {preview ? (
@@ -195,9 +295,6 @@ const Home = () => {
               className="h-full w-full object-contain"
             ></canvas>
           </div>
-
-          {/* Enhanced Image */}
-          <div className="col-span-1 center">Not Enhanced</div>
         </section>
 
         {/* Section 3 */}
