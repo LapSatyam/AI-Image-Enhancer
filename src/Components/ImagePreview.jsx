@@ -32,10 +32,8 @@ const ImagePreview = ({ preview, isEnhanced, canvasRef, img }) => {
         <div className="relative overflow-hidden rounded-lg bg-gray-800">
           <canvas ref={canvasRef} className="h-full w-full object-contain" />
           {isEnhanced !== "completed" && !preview && (
-  <p className="inset-0 absolute font-normal center">
-    Not Enhance
-  </p>
-)}
+            <p className="inset-0 absolute font-normal center">Not Enhanced</p>
+          )}
         </div>
       </section>
     </>

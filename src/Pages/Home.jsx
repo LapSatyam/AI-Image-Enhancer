@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import ImagePreview from "../components/ImagePreview";
+import ImagePreview from "../Components/ImagePreview";
 
 import { loadModel, runInference } from "../Services/modelService";
 
