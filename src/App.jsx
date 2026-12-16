@@ -1,4 +1,4 @@
-import Home from "./components/Home";
+import Home from "./pages/Home.jsx";
 
 const App = () => {
   return <Home />;
