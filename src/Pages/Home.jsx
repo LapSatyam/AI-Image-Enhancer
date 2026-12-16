@@ -6,6 +6,30 @@ import { loadModel, runInference } from "../Services/modelService";
 
 import { prepareInput, processOutput } from "../Utils/imageProcessing";
 
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 2048;
+
+const validateImage = async (file) => {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please upload a valid image.");
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    throw new Error("Image size must be below 10 MB.");
+  }
+
+  const bitmap = await createImageBitmap(file);
+
+  const isValid =
+    bitmap.width <= MAX_IMAGE_DIMENSION && bitmap.height <= MAX_IMAGE_DIMENSION;
+
+  bitmap.close();
+
+  if (!isValid) {
+    throw new Error("Maximum image dimension is 2048 pixels.");
+  }
+};
+
 const Home = () => {
   const [img, setImg] = useState(null);
   const [imgBitMap, setImgBitMap] = useState(null);
@@ -15,12 +39,13 @@ const Home = () => {
   const [isEnhanced, setIsEnhanced] = useState("not started");
   const [modelError, setModelError] = useState("");
 
-  const [outputTensor, setOutputTensor] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const canvasRef = useRef(null);
   const inputDataRef = useRef(null);
   const modelSessionRef = useRef(null);
+
+  const requestIdRef = useRef(0);
 
   // 1. Create and revoke image preview URL
   useEffect(() => {
@@ -32,7 +57,7 @@ const Home = () => {
 
     setPreview(objectURL);
     setIsEnhanced("not started");
-    setIsProcessing(false)
+    setIsProcessing(false);
 
     return () => URL.revokeObjectURL(objectURL);
   }, [img]);
@@ -98,31 +123,9 @@ const Home = () => {
     }
   }, [imgBitMap]);
 
-  // 4. Display enhanced image
-  useEffect(() => {
-    if (!outputTensor) return;
-
-    try {
-      const imageData = processOutput(outputTensor);
-
-      const canvas = canvasRef.current;
-
-      canvas.width = imageData.width;
-      canvas.height = imageData.height;
-
-      const ctx = canvas.getContext("2d");
-
-      ctx.putImageData(imageData, 0, 0);
-
-      setIsEnhanced("completed");
-    } catch (error) {
-      console.error("Output processing failed:", error);
-    }
-  }, [outputTensor]);
-
-  // 5. Load model
+  // 4. Load model
   const handleLoadModel = async () => {
-    if (modelSessionRef.current) return;
+    if (modelSessionRef.current || modelStatus.startsWith("loading")) return;
 
     setModelStatus("loading");
     setModelError("");
@@ -144,20 +147,20 @@ const Home = () => {
     }
   };
 
-  // 6. Enhance image
+  // 5. Enhance image
   const handleEnhance = async () => {
-    if (!modelSessionRef.current || !inputDataRef.current) {
-      return;
-    }
+    if (!modelSessionRef.current || !inputDataRef.current) return;
+
+    const requestId = ++requestIdRef.current;
 
     try {
       setIsProcessing(true);
       setIsEnhanced("started");
 
-      console.log("Starting inference...");
-      const startTime = performance.now();
-
       const { data, dimensions } = inputDataRef.current;
+
+      const totalStartTime = performance.now();
+      const startTime = performance.now();
 
       const output = await runInference(
         modelSessionRef.current,
@@ -165,38 +168,74 @@ const Home = () => {
         dimensions,
       );
 
-      const endTime = performance.now();
+      const inferenceTime = performance.now() - startTime;
+      console.log(`Inference: ${(inferenceTime / 1000).toFixed(2)} ms`);
 
-      console.log(
-        `Inference completed in ${(endTime - startTime) / 1000} seconds`,
-      );
+      try {
+        // Ignore outdated reference results
+        if (requestId !== requestIdRef.current) return;
 
-      setOutputTensor(output);
+        const postprocessStart = performance.now();
+
+        const imageData = processOutput(output);
+
+        const postprocessTime = performance.now() - postprocessStart;
+        console.log(
+          `Postprocessing: ${(postprocessTime / 1000).toFixed(2)} ms`,
+        );
+
+        const totalTime = performance.now() - totalStartTime;
+        console.log(`Total time: ${(totalTime / 1000).toFixed(2)}s`);
+
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext("2d");
+
+        if (!canvas || !ctx) {
+          throw new Error("Canvas is unavailable.");
+        }
+
+        canvas.width = imageData.width;
+        canvas.height = imageData.height;
+
+        ctx.putImageData(imageData, 0, 0);
+
+        setIsEnhanced("completed");
+      } finally {
+        output.dispose();
+      }
     } catch (error) {
+      // Here too (171)
+      if (requestId !== requestIdRef.current) return;
+
       console.error("Inference failed:", error);
       setIsEnhanced("error");
-    }finally{
-      setIsProcessing(false);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setIsProcessing(false);
+      }
     }
   };
 
   // 7. Handle image upload
-  const handleImageUpload = (event) => {
-    const file = event.target.files?.[0];
+  const handleImageUpload = ({ target }) => {
+    const file = target.files?.[0];
 
     if (!file) return;
+
+    validateImage(file);
+
+    requestIdRef.current++;
 
     setImgBitMap(null);
 
     inputDataRef.current = null;
 
-    setOutputTensor(null);
     setIsEnhanced("not started");
-    setIsProcessing(false)
+    setIsProcessing(false);
 
     setImg(file);
 
-    event.target.value = "";
+    target.value = "";
   };
 
   return (

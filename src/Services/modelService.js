@@ -59,20 +59,17 @@ export const loadModel = async () => {
 export const runInference = async (model, inputData, dimensions) => {
   const { session, runtime } = model;
 
-  const inputTensor = new runtime.Tensor(
-    "floa32",
-    inputData,
-    dimensions,
-  );
+  const inputTensor = new runtime.Tensor("float32", inputData, dimensions);
+
   const inputName = session.inputNames[0];
-
-  const feeds = {
-    [inputName]: inputTensor,
-  };
-
-  const results = await session.run(feeds);
-
   const outputName = session.outputNames[0];
 
-  return results[outputName];
+  try {
+    const results = await session.run({
+      [inputName]: inputTensor,
+    });
+    return results[outputName];
+  } finally {
+    inputTensor.dispose();
+  }
 };

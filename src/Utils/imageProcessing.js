@@ -56,17 +56,11 @@ export const processOutput = (outputTensor) => {
     const g = outputData[i + pixelCount];
     const b = outputData[i + pixelCount * 2];
 
-    rgbaData[pixelIndex] = Math.round(
-      Math.max(0, Math.min(1, r)) * 255,
-    );
+    rgbaData[pixelIndex] = Math.round(Math.max(0, Math.min(1, r)) * 255);
 
-    rgbaData[pixelIndex + 1] = Math.round(
-      Math.max(0, Math.min(1, g)) * 255,
-    );
+    rgbaData[pixelIndex + 1] = Math.round(Math.max(0, Math.min(1, g)) * 255);
 
-    rgbaData[pixelIndex + 2] = Math.round(
-      Math.max(0, Math.min(1, b)) * 255,
-    );
+    rgbaData[pixelIndex + 2] = Math.round(Math.max(0, Math.min(1, b)) * 255);
 
     rgbaData[pixelIndex + 3] = 255;
   }
