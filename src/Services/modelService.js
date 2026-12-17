@@ -6,7 +6,18 @@ ortWASM.env.wasm.proxy = true;
 const modelPath = "/model/RealESRGAN_x4plus.onnx";
 
 // Initialize model
-export const loadModel = async () => {
+export const loadModel = async (backend = "auto") => {
+  if (backend === "wasm") {
+    const session = await ortWASM.InferenceSession.create(modelPath, {
+      executionProviders: ["wasm"],
+    });
+
+    return {
+      session,
+      backend: "wasm",
+      runtime: ortWASM,
+    };
+  }
   try {
     // Check WebGPU availability
     if (!navigator.gpu) {
@@ -30,28 +41,13 @@ export const loadModel = async () => {
       backend: "webgpu",
       runtime: ortWebGPU,
     };
-  } catch (webgpuError) {
-    console.warn("WebGPU initialization failed:", webgpuError);
-
-    try {
-      // Initialize WASM session
-      const session = await ortWASM.InferenceSession.create(modelPath, {
-        executionProviders: ["wasm"],
-      });
-
-      return {
-        session,
-        backend: "wasm",
-        runtime: ortWASM,
-      };
-    } catch (wasmError) {
-      console.error("WebGPU error:", webgpuError);
-      console.error("WASM error:", wasmError);
-
-      throw new Error(
-        `Model initialization failed. WASM: ${wasmError.message}`,
-      );
+  } catch (err) {
+    if (backend !== "auto") {
+      throw err;
     }
+    console.warn("WebGPU initialization failed. Trying WASM:", err);
+
+    return await loadModel("wasm");
   }
 };
 

@@ -153,63 +153,114 @@ const Home = () => {
 
     const requestId = ++requestIdRef.current;
 
+    let output = null;
+
     try {
       setIsProcessing(true);
       setIsEnhanced("started");
 
+      let model = modelSessionRef.current;
+
       const { data, dimensions } = inputDataRef.current;
 
       const totalStartTime = performance.now();
-      const startTime = performance.now();
+      let inferenceTime = 0;
 
-      const output = await runInference(
-        modelSessionRef.current,
-        data,
-        dimensions,
-      );
-
-      const inferenceTime = performance.now() - startTime;
-      console.log(`Inference: ${(inferenceTime / 1000).toFixed(2)} ms`);
-
+      // 1. Attempt inference using the current backend
       try {
-        // Ignore outdated reference results
+        const startTime = performance.now();
+
+        output = await runInference(model, data, dimensions);
+
+        inferenceTime += performance.now() - startTime;
+      } catch (webgpuError) {
+        // Ignore outdated requests
         if (requestId !== requestIdRef.current) return;
 
-        const postprocessStart = performance.now();
-
-        const imageData = processOutput(output);
-
-        const postprocessTime = performance.now() - postprocessStart;
-        console.log(
-          `Postprocessing: ${(postprocessTime / 1000).toFixed(2)} ms`,
-        );
-
-        const totalTime = performance.now() - totalStartTime;
-        console.log(`Total time: ${(totalTime / 1000).toFixed(2)}s`);
-
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext("2d");
-
-        if (!canvas || !ctx) {
-          throw new Error("Canvas is unavailable.");
+        // Only attempt fallback if WebGPU failed
+        if (model.backend !== "webgpu") {
+          throw webgpuError;
         }
 
-        canvas.width = imageData.width;
-        canvas.height = imageData.height;
+        console.warn("WebGPU inference failed. Switching to WASM...");
+        console.error("WebGPU error:", webgpuError);
 
-        ctx.putImageData(imageData, 0, 0);
+        setModelStatus("switching to wasm");
 
-        setIsEnhanced("completed");
-      } finally {
-        output.dispose();
+        // 2. Initialize WASM
+        model = await loadModel("wasm");
+
+        // Ignore outdated requests
+        if (requestId !== requestIdRef.current) return;
+
+        // Store WASM session for future inference
+        modelSessionRef.current = model;
+
+        setModelStatus("ready (wasm)");
+
+        console.log("WASM initialized successfully.");
+
+        // 3. Retry inference using WASM
+        try {
+          const startTime = performance.now();
+
+          output = await runInference(model, data, dimensions);
+
+          inferenceTime += performance.now() - startTime;
+        } catch (wasmError) {
+          console.error("WASM inference also failed:", wasmError);
+
+          throw new Error(
+            `Both WebGPU and WASM inference failed. WASM error: ${wasmError.message}`,
+            { cause: wasmError },
+          );
+        }
       }
-    } catch (error) {
-      // Here too (171)
+
+      // 4. Ignore outdated inference results
       if (requestId !== requestIdRef.current) return;
 
-      console.error("Inference failed:", error);
+      console.log(
+        `Inference (${model.backend}): ${(inferenceTime / 1000).toFixed(2)} s`,
+      );
+
+      // 5. Postprocessing
+      const postprocessStart = performance.now();
+
+      const imageData = processOutput(output);
+
+      const postprocessTime = performance.now() - postprocessStart;
+
+      console.log(`Postprocessing: ${(postprocessTime / 1000).toFixed(2)} s`);
+
+      // 6. Render enhanced image
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d");
+
+      if (!canvas || !ctx) {
+        throw new Error("Canvas is unavailable.");
+      }
+
+      canvas.width = imageData.width;
+      canvas.height = imageData.height;
+
+      ctx.putImageData(imageData, 0, 0);
+
+      const totalTime = performance.now() - totalStartTime;
+
+      console.log(`Total time: ${(totalTime / 1000).toFixed(2)} s`);
+
+      setIsEnhanced("completed");
+    } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+
+      console.error("Enhancement failed:", error);
+
       setIsEnhanced("error");
     } finally {
+      // 7. Release output tensor resources
+      output?.dispose();
+
       if (requestId === requestIdRef.current) {
         setIsProcessing(false);
       }
