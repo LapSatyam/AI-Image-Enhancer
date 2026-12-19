@@ -72,6 +72,13 @@ const Home = () => {
     let bitmap;
     let isCancelled = false;
 
+    const worker = new Worker(
+      new URL("../Workers/imageWorker.js", import.meta.url),
+      {
+        type: module,
+      },
+    );
+
     const processImage = async () => {
       try {
         bitmap = await createImageBitmap(img);
