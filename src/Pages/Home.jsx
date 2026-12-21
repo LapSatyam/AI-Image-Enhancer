@@ -2,296 +2,228 @@ import { useEffect, useRef, useState } from "react";
 
 import ImagePreview from "../Components/ImagePreview";
 
-import { loadModel, runInference } from "../Services/modelService";
-
-import { prepareInput, processOutput } from "../Utils/imageProcessing";
+import {
+  createImageWorker,
+  loadWorkerModel,
+  enhanceImage,
+} from "../Services/workerService";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_IMAGE_DIMENSION = 2048;
-
-const validateImage = async (file) => {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Please upload a valid image.");
-  }
-
-  if (file.size > MAX_FILE_SIZE) {
-    throw new Error("Image size must be below 10 MB.");
-  }
-
-  const bitmap = await createImageBitmap(file);
-
-  const isValid =
-    bitmap.width <= MAX_IMAGE_DIMENSION && bitmap.height <= MAX_IMAGE_DIMENSION;
-
-  bitmap.close();
-
-  if (!isValid) {
-    throw new Error("Maximum image dimension is 2048 pixels.");
-  }
-};
 
 const Home = () => {
   const [img, setImg] = useState(null);
-  const [imgBitMap, setImgBitMap] = useState(null);
   const [preview, setPreview] = useState(null);
 
   const [modelStatus, setModelStatus] = useState("not loaded");
-  const [isEnhanced, setIsEnhanced] = useState("not started");
   const [modelError, setModelError] = useState("");
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isEnhanced, setIsEnhanced] = useState("not started");
 
+  const workerRef = useRef(null);
   const canvasRef = useRef(null);
-  const inputDataRef = useRef(null);
-  const modelSessionRef = useRef(null);
 
   const requestIdRef = useRef(0);
 
-  // 1. Create and revoke image preview URL
+  // ------------------------------------
+  // 1. Initialize Worker
+  // ------------------------------------
+
+  useEffect(() => {
+    const worker = createImageWorker();
+
+    workerRef.current = worker;
+
+    worker.onmessage = (event) => {
+      const { type, requestId, error, backend, bitmap, timings, status } =
+        event.data;
+
+      switch (type) {
+        case "MODEL_STATUS":
+          setModelStatus(status);
+          break;
+
+        case "MODEL_LOADED":
+          setModelStatus(`ready (${backend})`);
+          setModelError("");
+
+          console.log("Model loaded:", backend);
+          break;
+
+        case "PROCESSING_STARTED":
+          if (requestId === requestIdRef.current) {
+            setIsProcessing(true);
+            setIsEnhanced("started");
+          }
+          break;
+
+        case "IMAGE_ENHANCED": {
+          if (requestId !== requestIdRef.current) {
+            bitmap.close();
+            break;
+          }
+
+          const canvas = canvasRef.current;
+
+          if (!canvas) {
+            bitmap.close();
+            break;
+          }
+
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+
+          const ctx = canvas.getContext("2d");
+
+          ctx.drawImage(bitmap, 0, 0);
+
+          bitmap.close();
+
+          setIsEnhanced("completed");
+          setIsProcessing(false);
+
+          console.log("Backend:", backend);
+
+          console.table({
+            preprocessing: `${(timings.preprocessing / 1000).toFixed(2)} s`,
+
+            inference: `${(timings.inference / 1000).toFixed(2)} s`,
+
+            postprocessing: `${(timings.postprocessing / 1000).toFixed(2)} s`,
+
+            total: `${(timings.total / 1000).toFixed(2)} s`,
+          });
+
+          break;
+        }
+
+        case "WORKER_ERROR":
+          console.error("Worker error:", error);
+
+          setModelError(error);
+          setIsProcessing(false);
+          setModelStatus((previous) =>
+            previous === "loading" ? "error" : previous,
+          );
+          setIsEnhanced("error");
+
+          break;
+
+        default:
+          console.warn("Unknown worker response:", type);
+      }
+    };
+
+    worker.onerror = (error) => {
+      console.error("Worker crashed:", error);
+
+      setModelError("Worker encountered an unexpected error.");
+      setIsProcessing(false);
+      setIsEnhanced("error");
+    };
+
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  // ------------------------------------
+  // 2. Image Preview URL
+  // ------------------------------------
+
   useEffect(() => {
     if (!img) {
-      return setPreview(null);
+      setPreview(null);
+      return;
     }
 
     const objectURL = URL.createObjectURL(img);
 
     setPreview(objectURL);
-    setIsEnhanced("not started");
-    setIsProcessing(false);
 
-    return () => URL.revokeObjectURL(objectURL);
+    return () => {
+      URL.revokeObjectURL(objectURL);
+    };
   }, [img]);
 
-  // 2. Decode image into ImageBitmap
-  useEffect(() => {
-    if (!img) {
-      setImgBitMap(null);
+  // ------------------------------------
+  // 3. Load Model
+  // ------------------------------------
+
+  const handleLoadModel = () => {
+    if (
+      !workerRef.current ||
+      modelStatus === "loading" ||
+      modelStatus.startsWith("ready")
+    ) {
       return;
     }
 
-    let bitmap;
-    let isCancelled = false;
-
-    const worker = new Worker(
-      new URL("../Workers/imageWorker.js", import.meta.url),
-      {
-        type: module,
-      },
-    );
-
-    const processImage = async () => {
-      try {
-        bitmap = await createImageBitmap(img);
-
-        if (!isCancelled) {
-          setImgBitMap(bitmap);
-        } else {
-          bitmap.close();
-        }
-      } catch (error) {
-        console.error("Image processing failed:", error);
-      }
-    };
-
-    processImage();
-
-    return () => {
-      isCancelled = true;
-      bitmap?.close();
-    };
-  }, [img]);
-
-  // 3. Prepare input image
-  useEffect(() => {
-    if (!imgBitMap) return;
-
-    const canvas = canvasRef.current;
-
-    if (!canvas) return;
-
-    try {
-      // Prepare input data
-      const { data, dimensions } = prepareInput(imgBitMap);
-
-      inputDataRef.current = {
-        data,
-        dimensions,
-      };
-
-      // Display original image on canvas initially
-      canvas.width = imgBitMap.width;
-      canvas.height = imgBitMap.height;
-
-      const ctx = canvas.getContext("2d");
-
-      ctx.drawImage(imgBitMap, 0, 0);
-    } catch (error) {
-      console.error("Image preprocessing failed:", error);
-    }
-  }, [imgBitMap]);
-
-  // 4. Load model
-  const handleLoadModel = async () => {
-    if (modelSessionRef.current || modelStatus.startsWith("loading")) return;
-
-    setModelStatus("loading");
     setModelError("");
 
-    try {
-      const model = await loadModel();
-
-      modelSessionRef.current = model;
-
-      setModelStatus(`ready (${model.backend})`);
-
-      console.log("Model loaded:", model);
-    } catch (error) {
-      console.error("Model loading failed:", error);
-
-      setModelError(error.message);
-
-      setModelStatus("error");
-    }
+    loadWorkerModel(workerRef.current);
   };
 
-  // 5. Enhance image
-  const handleEnhance = async () => {
-    if (!modelSessionRef.current || !inputDataRef.current) return;
+  // ------------------------------------
+  // 4. Enhance Image
+  // ------------------------------------
+
+  const handleEnhance = () => {
+    if (
+      !workerRef.current ||
+      !img ||
+      !modelStatus.startsWith("ready") ||
+      isProcessing
+    ) {
+      return;
+    }
 
     const requestId = ++requestIdRef.current;
 
-    let output = null;
+    setModelError("");
 
-    try {
-      setIsProcessing(true);
-      setIsEnhanced("started");
-
-      let model = modelSessionRef.current;
-
-      const { data, dimensions } = inputDataRef.current;
-
-      const totalStartTime = performance.now();
-      let inferenceTime = 0;
-
-      // 1. Attempt inference using the current backend
-      try {
-        const startTime = performance.now();
-
-        output = await runInference(model, data, dimensions);
-
-        inferenceTime += performance.now() - startTime;
-      } catch (webgpuError) {
-        // Ignore outdated requests
-        if (requestId !== requestIdRef.current) return;
-
-        // Only attempt fallback if WebGPU failed
-        if (model.backend !== "webgpu") {
-          throw webgpuError;
-        }
-
-        console.warn("WebGPU inference failed. Switching to WASM...");
-        console.error("WebGPU error:", webgpuError);
-
-        setModelStatus("switching to wasm");
-
-        // 2. Initialize WASM
-        model = await loadModel("wasm");
-
-        // Ignore outdated requests
-        if (requestId !== requestIdRef.current) return;
-
-        // Store WASM session for future inference
-        modelSessionRef.current = model;
-
-        setModelStatus("ready (wasm)");
-
-        console.log("WASM initialized successfully.");
-
-        // 3. Retry inference using WASM
-        try {
-          const startTime = performance.now();
-
-          output = await runInference(model, data, dimensions);
-
-          inferenceTime += performance.now() - startTime;
-        } catch (wasmError) {
-          console.error("WASM inference also failed:", wasmError);
-
-          throw new Error(
-            `Both WebGPU and WASM inference failed. WASM error: ${wasmError.message}`,
-            { cause: wasmError },
-          );
-        }
-      }
-
-      // 4. Ignore outdated inference results
-      if (requestId !== requestIdRef.current) return;
-
-      console.log(
-        `Inference (${model.backend}): ${(inferenceTime / 1000).toFixed(2)} s`,
-      );
-
-      // 5. Postprocessing
-      const postprocessStart = performance.now();
-
-      const imageData = processOutput(output);
-
-      const postprocessTime = performance.now() - postprocessStart;
-
-      console.log(`Postprocessing: ${(postprocessTime / 1000).toFixed(2)} s`);
-
-      // 6. Render enhanced image
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext("2d");
-
-      if (!canvas || !ctx) {
-        throw new Error("Canvas is unavailable.");
-      }
-
-      canvas.width = imageData.width;
-      canvas.height = imageData.height;
-
-      ctx.putImageData(imageData, 0, 0);
-
-      const totalTime = performance.now() - totalStartTime;
-
-      console.log(`Total time: ${(totalTime / 1000).toFixed(2)} s`);
-
-      setIsEnhanced("completed");
-    } catch (error) {
-      if (requestId !== requestIdRef.current) return;
-
-      console.error("Enhancement failed:", error);
-
-      setIsEnhanced("error");
-    } finally {
-      // 7. Release output tensor resources
-      output?.dispose();
-
-      if (requestId === requestIdRef.current) {
-        setIsProcessing(false);
-      }
-    }
+    enhanceImage(workerRef.current, img, requestId);
   };
 
-  // 7. Handle image upload
+  // ------------------------------------
+  // 5. Handle Image Upload
+  // ------------------------------------
+
   const handleImageUpload = ({ target }) => {
     const file = target.files?.[0];
 
     if (!file) return;
 
-    validateImage(file);
+    if (!file.type.startsWith("image/")) {
+      setModelError("Please upload a valid image.");
+      target.value = "";
+      return;
+    }
 
+    if (file.size > MAX_FILE_SIZE) {
+      setModelError("Image size must be below 10 MB.");
+      target.value = "";
+      return;
+    }
+
+    // Invalidate previous requests
     requestIdRef.current++;
 
-    setImgBitMap(null);
+    setImg(file);
 
-    inputDataRef.current = null;
-
+    setModelError("");
     setIsEnhanced("not started");
     setIsProcessing(false);
 
-    setImg(file);
+    // Clear previous enhanced image
+    const canvas = canvasRef.current;
+
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
 
     target.value = "";
   };
@@ -337,8 +269,6 @@ const Home = () => {
         <button
           onClick={handleEnhance}
           disabled={
-            !imgBitMap ||
-            !modelSessionRef.current ||
             modelStatus.startsWith("loading") ||
             isProcessing ||
             isEnhanced.startsWith("completed")
