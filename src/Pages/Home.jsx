@@ -9,6 +9,7 @@ import {
 } from "../Services/workerService";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 2048;
 
 const Home = () => {
   const [img, setImg] = useState(null);
@@ -75,8 +76,17 @@ const Home = () => {
 
           const ctx = canvas.getContext("2d");
 
-          ctx.drawImage(bitmap, 0, 0);
+          if (!ctx) {
+            bitmap.close();
 
+            setModelError("Unable to initialize canvas.");
+            setIsProcessing(false);
+            setIsEnhanced("error");
+
+            break;
+          }
+
+          ctx.drawImage(bitmap, 0, 0);
           bitmap.close();
 
           setIsEnhanced("completed");
@@ -133,10 +143,7 @@ const Home = () => {
   // ------------------------------------
 
   useEffect(() => {
-    if (!img) {
-      setPreview(null);
-      return;
-    }
+    if (!img) return setPreview(null);
 
     const objectURL = URL.createObjectURL(img);
 
@@ -156,12 +163,11 @@ const Home = () => {
       !workerRef.current ||
       modelStatus === "loading" ||
       modelStatus.startsWith("ready")
-    ) {
+    )
       return;
-    }
 
     setModelError("");
-
+    setModelStatus("loading");
     loadWorkerModel(workerRef.current);
   };
 
@@ -175,14 +181,13 @@ const Home = () => {
       !img ||
       !modelStatus.startsWith("ready") ||
       isProcessing
-    ) {
+    )
       return;
-    }
 
     const requestId = ++requestIdRef.current;
 
     setModelError("");
-
+    setIsProcessing(true);
     enhanceImage(workerRef.current, img, requestId);
   };
 
@@ -190,21 +195,27 @@ const Home = () => {
   // 5. Handle Image Upload
   // ------------------------------------
 
-  const handleImageUpload = ({ target }) => {
+  const handleImageUpload = async ({ target }) => {
     const file = target.files?.[0];
 
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
       setModelError("Please upload a valid image.");
-      target.value = "";
-      return;
+      return (target.value = "");
     }
 
     if (file.size > MAX_FILE_SIZE) {
       setModelError("Image size must be below 10 MB.");
-      target.value = "";
-      return;
+      return (target.value = "");
+    }
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    bitmap.close();
+
+    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+      setModelError(`Image dimension must be below ${MAX_IMAGE_DIMENSION}px.`);
+      return (target.value = "");
     }
 
     // Invalidate previous requests
@@ -269,9 +280,10 @@ const Home = () => {
         <button
           onClick={handleEnhance}
           disabled={
-            modelStatus.startsWith("loading") ||
+            !img ||
+            !modelStatus.startsWith("ready") ||
             isProcessing ||
-            isEnhanced.startsWith("completed")
+            isEnhanced === "completed"
           }
           className="rounded-full px-6 py-2 text-xl bg-cyan-500 text-black disabled:opacity-40"
         >

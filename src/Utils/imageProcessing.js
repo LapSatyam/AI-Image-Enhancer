@@ -11,6 +11,7 @@ export const prepareInput = (imageBitmap) => {
     willReadFrequently: true,
   });
 
+
   ctx.drawImage(imageBitmap, 0, 0);
 
   const { data } = ctx.getImageData(0, 0, width, height);
