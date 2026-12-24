@@ -285,7 +285,7 @@ const Home = () => {
             isProcessing ||
             isEnhanced === "completed"
           }
-          className="rounded-full px-6 py-2 text-xl bg-cyan-500 text-black disabled:opacity-40"
+          className="rounded-full cursor-pointer px-6 py-2 text-xl bg-cyan-500 text-black disabled:opacity-40"
         >
           Enhance
         </button>
@@ -295,7 +295,7 @@ const Home = () => {
           disabled={
             modelStatus === "loading" || modelStatus.startsWith("ready")
           }
-          className="rounded-full px-6 py-2 text-xl bg-amber-400 text-black disabled:opacity-40"
+          className="rounded-full cursor-pointer px-6 py-2 text-xl bg-amber-400 text-black disabled:opacity-40"
         >
           Load Model
         </button>

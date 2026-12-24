@@ -13,3 +13,7 @@
 @utility disable {
   @apply disabled:bg-gray-500 disabled:border-zinc-500 disabled:inset-shadow-zinc-500 disabled:shadow-zinc-500;
 }
+
+::-webkit-scrollbar{
+  display: none;
+}
