@@ -7,6 +7,7 @@ import {
   loadWorkerModel,
   enhanceImage,
 } from "../Services/workerService";
+import { ImageUp } from "lucide-react";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 2048;
@@ -240,18 +241,20 @@ const Home = () => {
   };
 
   return (
-    <main className="min-h-screen w-full flex flex-col items-center justify-center gap-10 bg-gray-900 text-white py-10">
+    <main className="min-h-screen w-full flex flex-col items-center justify-center gap-6 bg-gray-900 text-gray-200 relative">
       {/* Model Status */}
-      <div className="absolute top-1 right-2 font-semibold p-3 capitalize">
-        Model Status: {modelStatus}
-      </div>
+      <nav className="absolute top-0 left-0 w-full font-semibold px-2.5 py-2 capitalize flex justify-between items-center ">
+        <div>Model Name: RealESRGAN_x4plus</div>
+        <div>Model Status: {modelStatus}</div>
+      </nav>
 
       {/* Image Upload */}
       <section className="flex flex-col gap-4 items-center">
         <label
           htmlFor="uploadImg"
-          className="px-8 py-4 border-2 border-dotted border-gray-500 rounded-lg hover:border-gray-300 transition font-medium cursor-pointer"
+          className="px-8 pl-6.5 py-4 border-2 border-dotted border-gray-500 rounded-lg hover:border-gray-300 transition font-medium cursor-pointer flex items-center gap-1.5 hover:text-white"
         >
+          <ImageUp size={30} />
           Upload an Image
           <input
             onChange={handleImageUpload}
