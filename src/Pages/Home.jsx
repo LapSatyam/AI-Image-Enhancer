@@ -272,8 +272,8 @@ const Home = () => {
     <main className="min-h-screen w-full flex flex-col items-center justify-center gap-6 bg-gray-900 text-gray-200 relative">
       {/* Model Status */}
       <nav className="absolute top-0 left-0 w-full font-semibold px-2.5 py-2 capitalize flex justify-between items-center ">
-        <div>Model Name: RealESRGAN_x4plus</div>
         <div>Model Status: {modelStatus}</div>
+        <div>Model Name: RealESRGAN_x4plus</div>
       </nav>
 
       {/* Image Upload */}

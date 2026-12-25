@@ -258,16 +258,16 @@ const enhanceImage = async (file) => {
 
         await loadModel("wasm");
 
+        // Update Model Status
+        self.postMessage({
+          type: "MODEL_LOADED",
+          status: "ready (wasm)",
+        });
         const inferenceStart = performance.now();
 
         output = await runInference(model, data, dimensions);
 
         inferenceTime += performance.now() - inferenceStart;
-
-        self.postMessage({
-          type: "MODEL_LOADED",
-          status: "ready (wasm)",
-        });
       }
     } catch (error) {
       error.stage = "INFERENCE";
