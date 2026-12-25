@@ -1,4 +1,3 @@
-import { ImageOff } from "lucide-react";
 
 const ImagePreview = ({ preview, isEnhanced, canvasRef, img }) => {
   return (
