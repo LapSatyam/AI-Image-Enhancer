@@ -20,12 +20,9 @@ const loadModel = async (backend = "auto") => {
 
   // WASM initialization
   if (backend === "wasm") {
-    const session = await ortWASM.InferenceSession.create(
-      MODEL_PATH,
-      {
-        executionProviders: ["wasm"],
-      }
-    );
+    const session = await ortWASM.InferenceSession.create(MODEL_PATH, {
+      executionProviders: ["wasm"],
+    });
 
     model = {
       session,
@@ -49,12 +46,9 @@ const loadModel = async (backend = "auto") => {
     }
 
     // Initialize WebGPU session
-    const session = await ortWebGPU.InferenceSession.create(
-      MODEL_PATH,
-      {
-        executionProviders: ["webgpu"],
-      }
-    );
+    const session = await ortWebGPU.InferenceSession.create(MODEL_PATH, {
+      executionProviders: ["webgpu"],
+    });
 
     model = {
       session,
@@ -63,16 +57,12 @@ const loadModel = async (backend = "auto") => {
     };
 
     return model;
-
   } catch (error) {
     if (backend !== "auto") {
       throw error;
     }
 
-    console.warn(
-      "WebGPU initialization failed. Switching to WASM:",
-      error
-    );
+    console.warn("WebGPU initialization failed. Switching to WASM:", error);
 
     return await loadModel("wasm");
   }
@@ -83,10 +73,7 @@ const loadModel = async (backend = "auto") => {
 // ------------------------------------
 
 const prepareInput = (bitmap) => {
-  const canvas = new OffscreenCanvas(
-    bitmap.width,
-    bitmap.height
-  );
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
 
   const ctx = canvas.getContext("2d", {
     willReadFrequently: true,
@@ -98,12 +85,7 @@ const prepareInput = (bitmap) => {
 
   ctx.drawImage(bitmap, 0, 0);
 
-  const imageData = ctx.getImageData(
-    0,
-    0,
-    bitmap.width,
-    bitmap.height
-  );
+  const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
 
   const { data, width, height } = imageData;
 
@@ -117,9 +99,7 @@ const prepareInput = (bitmap) => {
     blue[i] = data[i * 4 + 2] / 255;
   }
 
-  const inputData = new Float32Array(
-    3 * width * height
-  );
+  const inputData = new Float32Array(3 * width * height);
 
   inputData.set(red, 0);
   inputData.set(green, width * height);
@@ -138,11 +118,7 @@ const prepareInput = (bitmap) => {
 const runInference = async (currentModel, data, dimensions) => {
   const { session, runtime } = currentModel;
 
-  const inputTensor = new runtime.Tensor(
-    "float32",
-    data,
-    dimensions
-  );
+  const inputTensor = new runtime.Tensor("float32", data, dimensions);
 
   try {
     const inputName = session.inputNames[0];
@@ -153,7 +129,6 @@ const runInference = async (currentModel, data, dimensions) => {
     });
 
     return results[outputName];
-
   } finally {
     inputTensor.dispose();
   }
@@ -172,27 +147,16 @@ const processOutput = (output) => {
 
   const data = output.data;
 
-  const imageDataArray = new Uint8ClampedArray(
-    width * height * 4
-  );
+  const imageDataArray = new Uint8ClampedArray(width * height * 4);
 
   const planeSize = width * height;
 
   for (let i = 0; i < planeSize; i++) {
-    const r = Math.max(
-      0,
-      Math.min(255, data[i] * 255)
-    );
+    const r = Math.max(0, Math.min(255, data[i] * 255));
 
-    const g = Math.max(
-      0,
-      Math.min(255, data[i + planeSize] * 255)
-    );
+    const g = Math.max(0, Math.min(255, data[i + planeSize] * 255));
 
-    const b = Math.max(
-      0,
-      Math.min(255, data[i + planeSize * 2] * 255)
-    );
+    const b = Math.max(0, Math.min(255, data[i + planeSize * 2] * 255));
 
     imageDataArray[i * 4] = r;
     imageDataArray[i * 4 + 1] = g;
@@ -200,11 +164,7 @@ const processOutput = (output) => {
     imageDataArray[i * 4 + 3] = 255;
   }
 
-  return new ImageData(
-    imageDataArray,
-    width,
-    height
-  );
+  return new ImageData(imageDataArray, width, height);
 };
 
 // ------------------------------------
@@ -212,10 +172,7 @@ const processOutput = (output) => {
 // ------------------------------------
 
 const createEnhancedImage = async (imageData) => {
-  const canvas = new OffscreenCanvas(
-    imageData.width,
-    imageData.height
-  );
+  const canvas = new OffscreenCanvas(imageData.width, imageData.height);
 
   const ctx = canvas.getContext("2d");
 
@@ -231,25 +188,27 @@ const createEnhancedImage = async (imageData) => {
 // ------------------------------------
 // 6. Enhance Image
 // ------------------------------------
+let isProcessing = false;
 
 const enhanceImage = async (file) => {
   if (!model) {
     throw new Error("Model is not loaded.");
   }
 
-  // Decode image inside worker
-  const bitmap = await createImageBitmap(file);
+  isProcessing = true;
 
-  let output = null;
+  // Decode image inside worker
+  let output = null,
+    bitmap = null;
 
   try {
+    bitmap = await createImageBitmap(file);
+
     if (
       bitmap.width > MAX_IMAGE_DIMENSION ||
       bitmap.height > MAX_IMAGE_DIMENSION
     ) {
-      throw new Error(
-        "Maximum image dimension is 2048 pixels."
-      );
+      throw new Error("Maximum image dimension is 2048 pixels.");
     }
 
     const totalStartTime = performance.now();
@@ -257,73 +216,81 @@ const enhanceImage = async (file) => {
     // Preprocessing
     const preprocessStart = performance.now();
 
-    const { data, dimensions } = prepareInput(bitmap);
+    let data, dimensions;
 
-    const preprocessTime =
-      performance.now() - preprocessStart;
+    try {
+      ({ data, dimensions } = prepareInput(bitmap));
+    } catch (error) {
+      error.stage = "PRE_PROCESSING";
+      throw error;
+    }
+
+    const preprocessTime = performance.now() - preprocessStart;
 
     // Inference
     let inferenceTime = 0;
 
     try {
-      const inferenceStart = performance.now();
-
-      output = await runInference(
-        model,
-        data,
-        dimensions
-      );
-
-      inferenceTime +=
-        performance.now() - inferenceStart;
-
-    } catch (webgpuError) {
-
-      if (model.backend !== "webgpu") {
-        throw webgpuError;
-      }
-
-      console.warn(
-        "WebGPU inference failed. Switching to WASM:",
-        webgpuError
-      );
-
-      // Dispose failed session before replacing it
       try {
-        await model.session.release();
-      } catch (error) {
-        console.warn("WebGPU session cleanup failed:", error);
+        const inferenceStart = performance.now();
+
+        output = await runInference(model, data, dimensions);
+
+        inferenceTime += performance.now() - inferenceStart;
+      } catch (webgpuError) {
+        if (model.backend !== "webgpu") {
+          throw webgpuError;
+        }
+
+        console.warn(
+          "WebGPU inference failed. Switching to WASM:",
+          webgpuError,
+        );
+
+        // Dispose failed session before replacing it
+        try {
+          await model.session.release();
+        } catch (error) {
+          console.warn("WebGPU session cleanup failed:", error);
+        }
+
+        model = null;
+
+        await loadModel("wasm");
+
+        const inferenceStart = performance.now();
+
+        output = await runInference(model, data, dimensions);
+
+        inferenceTime += performance.now() - inferenceStart;
+
+        self.postMessage({
+          type: "MODEL_LOADED",
+          status: "ready (wasm)",
+        });
       }
-
-      model = null;
-
-      await loadModel("wasm");
-
-      const inferenceStart = performance.now();
-
-      output = await runInference(
-        model,
-        data,
-        dimensions
-      );
-
-      inferenceTime +=
-        performance.now() - inferenceStart;
+    } catch (error) {
+      error.stage = "INFERENCE";
+      throw error;
     }
 
     // Postprocessing
-    const postprocessStart = performance.now();
+    let postprocessTime, totalTime, enhancedBitmap;
 
-    const imageData = processOutput(output);
+    try {
+      const postprocessStart = performance.now();
 
-    const enhancedBitmap =
-      await createEnhancedImage(imageData);
+      const imageData = processOutput(output);
 
-    const postprocessTime =
-      performance.now() - postprocessStart;
+      enhancedBitmap = await createEnhancedImage(imageData);
 
-    const totalTime =
-      performance.now() - totalStartTime;
+      postprocessTime = performance.now() - postprocessStart;
+
+      totalTime = performance.now() - totalStartTime;
+    } catch (error) {
+      error.stage = "POST_PROCESSING";
+      throw error;
+    }
 
     return {
       bitmap: enhancedBitmap,
@@ -335,8 +302,8 @@ const enhanceImage = async (file) => {
         total: totalTime,
       },
     };
-
   } finally {
+    isProcessing = false;
     output?.dispose();
     bitmap.close();
   }
@@ -346,26 +313,30 @@ const enhanceImage = async (file) => {
 // 7. Worker Message Handler
 // ------------------------------------
 
-self.onmessage = async (event) => {
-  const { type, requestId, payload } = event.data;
+self.onmessage = async ({ data }) => {
+  const { type, requestId, payload } = data;
 
   try {
     switch (type) {
-
       case "LOAD_MODEL": {
         self.postMessage({
           type: "MODEL_STATUS",
           status: "loading",
         });
 
-        const loadedModel = await loadModel(
-          payload?.backend || "auto"
-        );
+        try {
+          const loadedModel = await loadModel(payload?.backend || "auto");
 
-        self.postMessage({
-          type: "MODEL_LOADED",
-          backend: loadedModel.backend,
-        });
+          self.postMessage({
+            type: "MODEL_LOADED",
+            backend: loadedModel.backend,
+          });
+        } catch (error) {
+          self.postMessage({
+            type: "MODEL_LOAD_ERROR",
+            error: error.message,
+          });
+        }
 
         break;
       }
@@ -373,6 +344,15 @@ self.onmessage = async (event) => {
       case "ENHANCE_IMAGE": {
         if (!model) {
           throw new Error("Please load the model first.");
+        }
+
+        if (isProcessing) {
+          self.postMessage({
+            type: "PROCESSING_REJECTED",
+            requestId,
+            message: "Another image is currently being proceed!",
+          });
+          return;
         }
 
         self.postMessage({
@@ -390,7 +370,7 @@ self.onmessage = async (event) => {
             backend: result.backend,
             timings: result.timings,
           },
-          [result.bitmap]
+          [result.bitmap],
         );
 
         break;
@@ -399,14 +379,22 @@ self.onmessage = async (event) => {
       default:
         throw new Error(`Unknown message type: ${type}`);
     }
-
   } catch (error) {
     console.error("Worker error:", error);
 
     self.postMessage({
-      type: "WORKER_ERROR",
+      type: error.stage ? `${error.stage}_ERROR` : "WORKER_ERROR",
       requestId,
       error: error.message,
     });
   }
 };
+
+// Unexpected ERROR Handling
+self.addEventListener("error", (event) => {
+  console.error("Unexpected Worker error:", event.message);
+});
+
+self.addEventListener("unhandledrejection", (event) => {
+  console.error("Unhandled Worker rejection:", event.reason);
+});

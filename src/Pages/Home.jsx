@@ -36,13 +36,26 @@ const Home = () => {
 
     workerRef.current = worker;
 
-    worker.onmessage = (event) => {
-      const { type, requestId, error, backend, bitmap, timings, status } =
-        event.data;
+    worker.onmessage = ({ data }) => {
+      const {
+        type,
+        requestId,
+        error,
+        backend,
+        bitmap,
+        timings,
+        status,
+        message,
+      } = data;
 
       switch (type) {
         case "MODEL_STATUS":
           setModelStatus(status);
+          break;
+
+        case "MODEL_LOAD_ERROR":
+          console.error(error);
+          setModelError(error);
           break;
 
         case "MODEL_LOADED":
@@ -57,6 +70,10 @@ const Home = () => {
             setIsProcessing(true);
             setIsEnhanced("started");
           }
+          break;
+
+        case "PROCESSING_REJECTED":
+          setModelError(message);
           break;
 
         case "IMAGE_ENHANCED": {
@@ -132,6 +149,12 @@ const Home = () => {
       setIsProcessing(false);
       setIsEnhanced("error");
     };
+
+    worker.addEventListener("error", (event) => {
+      console.error("Worker crashed:", event.message);
+
+      setModelError("An unexpected Worker error occurred.");
+    });
 
     return () => {
       worker.terminate();
@@ -216,6 +239,11 @@ const Home = () => {
 
     if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
       setModelError(`Image dimension must be below ${MAX_IMAGE_DIMENSION}px.`);
+      return (target.value = "");
+    }
+
+    if (isProcessing) {
+      setModelError("Another image is being proceed, Please wait!");
       return (target.value = "");
     }
 
