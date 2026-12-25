@@ -1,4 +1,3 @@
-
 const ImagePreview = ({ preview, isEnhanced, canvasRef, img }) => {
   return (
     <>
