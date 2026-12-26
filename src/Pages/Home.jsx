@@ -17,6 +17,7 @@ const Home = () => {
   const [preview, setPreview] = useState(null);
 
   const [modelStatus, setModelStatus] = useState("not loaded");
+  const [workerStatus, setWorkerStatus] = useState("initializing");
   const [modelError, setModelError] = useState("");
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -27,14 +28,172 @@ const Home = () => {
 
   const requestIdRef = useRef(0);
 
+  let worker = null;
+
   // ------------------------------------
   // 1. Initialize Worker
   // ------------------------------------
 
   useEffect(() => {
-    const worker = createImageWorker();
+    restartWorker();
+
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+    };
+  }, []);
+
+  // ------------------------------------
+  // 2. Image Preview URL
+  // ------------------------------------
+
+  useEffect(() => {
+    if (!img) return setPreview(null);
+
+    const objectURL = URL.createObjectURL(img);
+
+    setPreview(objectURL);
+
+    return () => {
+      URL.revokeObjectURL(objectURL);
+    };
+  }, [img]);
+
+  // ------------------------------------
+  // 3. Handle Load Model
+  // ------------------------------------
+
+  const handleLoadModel = () => {
+    if (
+      !workerRef.current ||
+      modelStatus === "loading" ||
+      modelStatus.startsWith("ready")
+    ) {
+      if (!workerRef.current)
+        return setModelError("Worker is unavailable. Please restart it.");
+      return;
+    }
+
+    setModelError("");
+    setModelStatus("loading");
+    loadWorkerModel(workerRef.current);
+  };
+
+  // ------------------------------------
+  // 4. Handle Enhance Image
+  // ------------------------------------
+
+  const handleEnhance = () => {
+    if (
+      !workerRef.current ||
+      !img ||
+      !modelStatus.startsWith("ready") ||
+      isProcessing
+    ) {
+      if (!workerRef.current) {
+        return setModelError("Worker is unavailable. Please restart it.");
+      }
+      return;
+    }
+
+    const requestId = ++requestIdRef.current;
+
+    setModelError("");
+    setIsProcessing(true);
+    enhanceImage(workerRef.current, img, requestId);
+  };
+
+  // ------------------------------------
+  // 5. Handle Image Upload
+  // ------------------------------------
+
+  const handleImageUpload = async ({ target }) => {
+    const file = target.files?.[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setModelError("Please upload a valid image.");
+      return (target.value = "");
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      setModelError("Image size must be below 10 MB.");
+      return (target.value = "");
+    }
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    bitmap.close();
+
+    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+      setModelError(`Image dimension must be below ${MAX_IMAGE_DIMENSION}px.`);
+      return (target.value = "");
+    }
+
+    if (isProcessing) {
+      setModelError("Another image is being proceed, Please wait!");
+      return (target.value = "");
+    }
+
+    // Invalidate previous requests
+    requestIdRef.current++;
+
+    setImg(file);
+
+    setModelError("");
+    setIsEnhanced("not started");
+    setIsProcessing(false);
+
+    // Clear previous enhanced image
+    const canvas = canvasRef.current;
+
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    target.value = "";
+  };
+
+  // ------------------------------------
+  // 6. Handle Worker Error
+  // ------------------------------------
+
+  const handleWorkerError = (event) => {
+    console.error("Worker crashed:", event.message);
+
+    setWorkerStatus("error");
+    setModelStatus("error");
+    setModelError("Worker encountered an unexpected error.");
+    isProcessing(false);
+
+    workerRef.current?.terminate();
+    workerRef.current = null;
+  };
+
+  // ------------------------------------
+  // 7. Restart Worker
+  // ------------------------------------
+
+  const restartWorker = () => {
+    // Terminate worker if available
+    workerRef.current?.terminate();
+
+    // Create new Worker
+    worker = createImageWorker();
+
+    worker.addEventListener("error", handleWorkerError);
+
+    worker.addEventListener("messageerror", () => {
+      handleWorkerError({
+        message: "Unable to receive data from Worker.",
+      });
+    });
 
     workerRef.current = worker;
+
+    setWorkerStatus("ready");
 
     worker.onmessage = ({ data }) => {
       const {
@@ -149,130 +308,21 @@ const Home = () => {
       setIsProcessing(false);
       setIsEnhanced("error");
     };
-
-    worker.addEventListener("error", (event) => {
-      console.error("Worker crashed:", event.message);
-
-      setModelError("An unexpected Worker error occurred.");
-    });
-
-    return () => {
-      worker.terminate();
-      workerRef.current = null;
-    };
-  }, []);
-
-  // ------------------------------------
-  // 2. Image Preview URL
-  // ------------------------------------
-
-  useEffect(() => {
-    if (!img) return setPreview(null);
-
-    const objectURL = URL.createObjectURL(img);
-
-    setPreview(objectURL);
-
-    return () => {
-      URL.revokeObjectURL(objectURL);
-    };
-  }, [img]);
-
-  // ------------------------------------
-  // 3. Load Model
-  // ------------------------------------
-
-  const handleLoadModel = () => {
-    if (
-      !workerRef.current ||
-      modelStatus === "loading" ||
-      modelStatus.startsWith("ready")
-    )
-      return;
-
-    setModelError("");
-    setModelStatus("loading");
-    loadWorkerModel(workerRef.current);
-  };
-
-  // ------------------------------------
-  // 4. Enhance Image
-  // ------------------------------------
-
-  const handleEnhance = () => {
-    if (
-      !workerRef.current ||
-      !img ||
-      !modelStatus.startsWith("ready") ||
-      isProcessing
-    )
-      return;
-
-    const requestId = ++requestIdRef.current;
-
-    setModelError("");
-    setIsProcessing(true);
-    enhanceImage(workerRef.current, img, requestId);
-  };
-
-  // ------------------------------------
-  // 5. Handle Image Upload
-  // ------------------------------------
-
-  const handleImageUpload = async ({ target }) => {
-    const file = target.files?.[0];
-
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setModelError("Please upload a valid image.");
-      return (target.value = "");
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      setModelError("Image size must be below 10 MB.");
-      return (target.value = "");
-    }
-    const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
-    bitmap.close();
-
-    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
-      setModelError(`Image dimension must be below ${MAX_IMAGE_DIMENSION}px.`);
-      return (target.value = "");
-    }
-
-    if (isProcessing) {
-      setModelError("Another image is being proceed, Please wait!");
-      return (target.value = "");
-    }
-
-    // Invalidate previous requests
-    requestIdRef.current++;
-
-    setImg(file);
-
-    setModelError("");
-    setIsEnhanced("not started");
-    setIsProcessing(false);
-
-    // Clear previous enhanced image
-    const canvas = canvasRef.current;
-
-    if (canvas) {
-      const ctx = canvas.getContext("2d");
-
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-
-    target.value = "";
   };
 
   return (
     <main className="min-h-screen w-full flex flex-col items-center justify-center gap-6 bg-gray-900 text-gray-200 relative">
       {/* Model Status */}
-      <nav className="absolute top-0 left-0 w-full font-semibold px-2.5 py-2 capitalize flex justify-between items-center ">
+      <nav className="absolute top-0 left-0 w-full font-semibold px-2.5 py-2 capitalize flex justify-between items-center">
         <div>Model Status: {modelStatus}</div>
+        {workerStatus === "error" && (
+          <button
+            className="rounded-lg cursor-pointer px-4 py-1 text-lg bg-orange-600 text-white translate-x-7 active:bg-orange-600/40 "
+            onClick={restartWorker}
+          >
+            Restart Worker
+          </button>
+        )}
         <div>Model Name: RealESRGAN_x4plus</div>
       </nav>
 
