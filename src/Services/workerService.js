@@ -1,10 +1,20 @@
 export const createImageWorker = () => {
-  return new Worker(
+  const worker = new Worker(
     new URL("../Workers/imageWorker.js", import.meta.url),
     {
       type: "module",
-    }
+    },
   );
+
+  worker.addEventListener("error", (event) => {
+    console.error("Worker encountered an error:", event.message);
+  });
+
+  worker.addEventListener("messageerror", (event) => {
+    console.error("Worker message could not be dsserialized:", event);
+  });
+
+  return worker;
 };
 
 export const loadWorkerModel = (worker, backend = "auto") => {

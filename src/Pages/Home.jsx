@@ -8,27 +8,23 @@ import {
   enhanceImage,
 } from "../Services/workerService";
 import { ImageUp } from "lucide-react";
-
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_IMAGE_DIMENSION = 2048;
+import validateImage from "../Utils/validateImage";
+import estimateImageMemory from "../Utils/estimateImageMemory";
 
 const Home = () => {
   const [img, setImg] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const [modelStatus, setModelStatus] = useState("not loaded");
   const [workerStatus, setWorkerStatus] = useState("initializing");
   const [modelError, setModelError] = useState("");
-
-  const [isProcessing, setIsProcessing] = useState(false);
   const [isEnhanced, setIsEnhanced] = useState("not started");
 
   const workerRef = useRef(null);
   const canvasRef = useRef(null);
 
   const requestIdRef = useRef(0);
-
-  let worker = null;
 
   // ------------------------------------
   // 1. Initialize Worker
@@ -38,7 +34,7 @@ const Home = () => {
     restartWorker();
 
     return () => {
-      worker.terminate();
+      workerRef.current?.terminate();
       workerRef.current = null;
     };
   }, []);
@@ -112,26 +108,35 @@ const Home = () => {
 
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setModelError("Please upload a valid image.");
-      return (target.value = "");
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
-      setModelError("Image size must be below 10 MB.");
-      return (target.value = "");
-    }
-    const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
-    bitmap.close();
-
-    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
-      setModelError(`Image dimension must be below ${MAX_IMAGE_DIMENSION}px.`);
-      return (target.value = "");
-    }
-
     if (isProcessing) {
       setModelError("Another image is being proceed, Please wait!");
+      return (target.value = "");
+    }
+    setModelError("");
+
+    // Validate image with dimension, height, width and total pixel count
+    try {
+      const { valid, error = "", width, height } = await validateImage(file);
+      if (!valid) {
+        setModelError(error);
+        return (target.value = "");
+      }
+
+      const { allowed, error: memoryError } = estimateImageMemory(
+        width,
+        height,
+      );
+      if (!allowed) {
+        setModelError(memoryError);
+        return (target.value = "");
+      }
+    } catch (error) {
+      console.log("Can't validate image:", error.message);
+
+      setModelError(
+        "Somethimg went wrong while validating the image, Please upload another image!",
+      );
+
       return (target.value = "");
     }
 
@@ -140,7 +145,6 @@ const Home = () => {
 
     setImg(file);
 
-    setModelError("");
     setIsEnhanced("not started");
     setIsProcessing(false);
 
@@ -166,7 +170,8 @@ const Home = () => {
     setWorkerStatus("error");
     setModelStatus("error");
     setModelError("Worker encountered an unexpected error.");
-    isProcessing(false);
+    setIsProcessing(false);
+    setIsEnhanced("error");
 
     workerRef.current?.terminate();
     workerRef.current = null;
@@ -181,7 +186,7 @@ const Home = () => {
     workerRef.current?.terminate();
 
     // Create new Worker
-    worker = createImageWorker();
+    const worker = createImageWorker();
 
     worker.addEventListener("error", handleWorkerError);
 
@@ -263,11 +268,18 @@ const Home = () => {
             break;
           }
 
-          ctx.drawImage(bitmap, 0, 0);
-          bitmap.close();
+          try {
+            ctx.drawImage(bitmap, 0, 0);
+          } catch (error) {
+            console.error("Error occured while drawing image!");
+            return setModelError("Failed to draw image");
+          } finally {
+            bitmap.close();
+          }
 
           setIsEnhanced("completed");
           setIsProcessing(false);
+          setModelError("");
 
           console.log("Backend:", backend);
 
@@ -284,29 +296,36 @@ const Home = () => {
           break;
         }
 
-        case "WORKER_ERROR":
-          console.error("Worker error:", error);
+        case "WORKER_ERROR": {
+          if (requestId === requestIdRef.current) {
+            console.error("Worker error:", error);
 
+            setModelError(error);
+            setIsProcessing(false);
+            setModelStatus((previous) =>
+              previous === "loading" ? "error" : previous,
+            );
+            setIsEnhanced("error");
+          }
+          break;
+        }
+
+        case "WORKER_RUNTIME_ERROR": {
           setModelError(error);
           setIsProcessing(false);
-          setModelStatus((previous) =>
-            previous === "loading" ? "error" : previous,
-          );
-          setIsEnhanced("error");
-
+          setIsEnhanced("failed");
           break;
+        }
 
+        case "WORKER_UNHANDLED_REJECTION": {
+          setModelError(error);
+          setIsProcessing(false);
+          setIsEnhanced("failed");
+          break;
+        }
         default:
           console.warn("Unknown worker response:", type);
       }
-    };
-
-    worker.onerror = (error) => {
-      console.error("Worker crashed:", error);
-
-      setModelError("Worker encountered an unexpected error.");
-      setIsProcessing(false);
-      setIsEnhanced("error");
     };
   };
 

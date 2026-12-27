@@ -2,6 +2,7 @@ import * as ortWebGPU from "onnxruntime-web/webgpu";
 import * as ortWASM from "onnxruntime-web";
 
 ortWASM.env.wasm.proxy = true;
+ortWASM.env.wasm.numThreads = navigator.hardwareConcurrency;
 
 const MODEL_PATH = "/model/RealESRGAN_x4plus.onnx";
 
@@ -19,7 +20,7 @@ const loadModel = async (backend = "auto") => {
   }
 
   // WASM initialization
-  if (backend === "wasm") {
+  if (backend !== "wasm") {
     const session = await ortWASM.InferenceSession.create(MODEL_PATH, {
       executionProviders: ["wasm"],
     });
@@ -88,22 +89,14 @@ const prepareInput = (bitmap) => {
   const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
 
   const { data, width, height } = imageData;
+  const planeSize = width * height;
+  const inputData = new Float32Array(3 * planeSize);
 
-  const red = new Float32Array(width * height);
-  const green = new Float32Array(width * height);
-  const blue = new Float32Array(width * height);
-
-  for (let i = 0; i < width * height; i++) {
-    red[i] = data[i * 4] / 255;
-    green[i] = data[i * 4 + 1] / 255;
-    blue[i] = data[i * 4 + 2] / 255;
+  for (let i = 0; i < planeSize; i++) {
+    inputData[i] = data[i * 4] / 255;
+    inputData[i + planeSize] = data[i * 4 + 1] / 255;
+    inputData[i + planeSize * 2] = data[i * 4 + 2] / 255;
   }
-
-  const inputData = new Float32Array(3 * width * height);
-
-  inputData.set(red, 0);
-  inputData.set(green, width * height);
-  inputData.set(blue, 2 * width * height);
 
   return {
     data: inputData,
@@ -152,15 +145,12 @@ const processOutput = (output) => {
   const planeSize = width * height;
 
   for (let i = 0; i < planeSize; i++) {
-    const r = Math.max(0, Math.min(255, data[i] * 255));
+    imageDataArray[i * 4] = data[i] * 255;
 
-    const g = Math.max(0, Math.min(255, data[i + planeSize] * 255));
+    imageDataArray[i * 4 + 1] = data[i + planeSize] * 255;
 
-    const b = Math.max(0, Math.min(255, data[i + planeSize * 2] * 255));
+    imageDataArray[i * 4 + 2] = data[i + planeSize * 2] * 255;
 
-    imageDataArray[i * 4] = r;
-    imageDataArray[i * 4 + 1] = g;
-    imageDataArray[i * 4 + 2] = b;
     imageDataArray[i * 4 + 3] = 255;
   }
 
@@ -199,7 +189,9 @@ const enhanceImage = async (file) => {
 
   // Decode image inside worker
   let output = null,
-    bitmap = null;
+    bitmap = null,
+    success = false,
+    enhancedBitmap = null;
 
   try {
     bitmap = await createImageBitmap(file);
@@ -242,6 +234,9 @@ const enhanceImage = async (file) => {
           throw webgpuError;
         }
 
+        output?.dispose();
+        output = null;
+
         console.warn(
           "WebGPU inference failed. Switching to WASM:",
           webgpuError,
@@ -263,6 +258,9 @@ const enhanceImage = async (file) => {
           type: "MODEL_LOADED",
           status: "ready (wasm)",
         });
+
+        console.log("Inference started (wasm)");
+
         const inferenceStart = performance.now();
 
         output = await runInference(model, data, dimensions);
@@ -275,7 +273,9 @@ const enhanceImage = async (file) => {
     }
 
     // Postprocessing
-    let postprocessTime, totalTime, enhancedBitmap;
+    let postprocessTime,
+      totalTime,
+      enhancedBitmap = null;
 
     try {
       const postprocessStart = performance.now();
@@ -292,6 +292,7 @@ const enhanceImage = async (file) => {
       throw error;
     }
 
+    success = true;
     return {
       bitmap: enhancedBitmap,
       backend: model.backend,
@@ -305,7 +306,9 @@ const enhanceImage = async (file) => {
   } finally {
     isProcessing = false;
     output?.dispose();
-    bitmap.close();
+    bitmap?.close();
+
+    if (!success) enhancedBitmap?.close();
   }
 };
 
@@ -393,8 +396,18 @@ self.onmessage = async ({ data }) => {
 // Unexpected ERROR Handling
 self.addEventListener("error", (event) => {
   console.error("Unexpected Worker error:", event.message);
+
+  self.postMessage({
+    type: "WORKER_RUNTIME_ERROR",
+    error: event.message || "Unexpected worker error.",
+  });
 });
 
 self.addEventListener("unhandledrejection", (event) => {
   console.error("Unhandled Worker rejection:", event.reason);
+
+  self.postMessage({
+    type: "WORKER_UNHANDLED_REJECTION",
+    error: event.reason?.message || String(event.reason),
+  });
 });
