@@ -20,7 +20,7 @@ const loadModel = async (backend = "auto") => {
   }
 
   // WASM initialization
-  if (backend !== "wasm") {
+  if (backend === "wasm") {
     const session = await ortWASM.InferenceSession.create(MODEL_PATH, {
       executionProviders: ["wasm"],
     });
