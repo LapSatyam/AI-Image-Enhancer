@@ -317,6 +317,13 @@ const enhanceImage = async (file) => {
 // ------------------------------------
 
 self.onmessage = async ({ data }) => {
+  // Ignore messages that don't belong to our application protocol.
+  if (!data || typeof data.type !== "string") {
+    console.warn("Ignoring unrecognized worker message:", data);
+    return;
+  }
+
+  console.log("Incoming worker message:", data);
   const { type, requestId, payload } = data;
 
   try {
