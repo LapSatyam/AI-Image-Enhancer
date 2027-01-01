@@ -1,8 +1,8 @@
-import * as ortWebGPU from "onnxruntime-web/webgpu";
-import * as ortWASM from "onnxruntime-web";
+import * as ort from "onnxruntime-web/webgpu";
+// import * as ortWASM from "onnxruntime-web";
 
-// ortWASM.env.wasm.proxy = true;
-ortWASM.env.wasm.numThreads = navigator.hardwareConcurrency;
+ort.env.wasm.proxy = true;
+ort.env.wasm.numThreads = navigator.hardwareConcurrency;
 
 const MODEL_PATH = "/model/RealESRGAN_x4plus.onnx";
 
@@ -21,13 +21,13 @@ const loadModel = async (backend = "auto") => {
 
   // WASM initialization
   if (backend === "wasm") {
-    const session = await ortWASM.InferenceSession.create(MODEL_PATH, {
+    const session = await ort.InferenceSession.create(MODEL_PATH, {
       executionProviders: ["wasm"],
     });
 
     model = {
       session,
-      runtime: ortWASM,
+      runtime: ort,
       backend: "wasm",
     };
 
@@ -47,13 +47,23 @@ const loadModel = async (backend = "auto") => {
     }
 
     // Initialize WebGPU session
-    const session = await ortWebGPU.InferenceSession.create(MODEL_PATH, {
-      executionProviders: ["webgpu"],
-    });
+    let session;
+    try {
+      session = await ort.InferenceSession.create(MODEL_PATH, {
+        executionProviders: ["webgpu"],
+      });
+    } catch (error) {
+      console.error("[WEBGPU SESSION ERROR]", error);
+      console.error("[WEBGPU ERROR NAME]", error.name);
+      console.error("[WEBGPU ERROR MESSAGE]", error.message);
+      console.error("[WEBGPU ERROR STACK]", error.stack);
+
+      throw error;
+    }
 
     model = {
       session,
-      runtime: ortWebGPU,
+      runtime: ort,
       backend: "webgpu",
     };
 
@@ -273,8 +283,7 @@ const enhanceImage = async (file) => {
     }
 
     // Postprocessing
-    let postprocessTime,
-      totalTime;
+    let postprocessTime, totalTime;
 
     try {
       const postprocessStart = performance.now();
@@ -315,7 +324,8 @@ const enhanceImage = async (file) => {
 // 7. Worker Message Handler
 // ------------------------------------
 
-self.onmessage = async ({ data }) => {
+// Note: onmessage do not work here
+self.addEventListener("message", async ({ data }) => {
   // Ignore messages that don't belong to our application protocol.
   if (!data || typeof data.type !== "string") {
     console.warn("Ignoring unrecognized worker message:", data);
@@ -397,7 +407,7 @@ self.onmessage = async ({ data }) => {
       error: error.message,
     });
   }
-};
+});
 
 // Unexpected ERROR Handling
 self.addEventListener("error", (event) => {
