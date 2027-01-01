@@ -5,15 +5,6 @@ export const createImageWorker = () => {
       type: "module",
     },
   );
-
-  worker.addEventListener("error", (event) => {
-    console.error("Worker encountered an error:", event.message);
-  });
-
-  worker.addEventListener("messageerror", (event) => {
-    console.error("Worker message could not be dsserialized:", event);
-  });
-
   return worker;
 };
 

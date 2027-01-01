@@ -131,10 +131,10 @@ const Home = () => {
         return (target.value = "");
       }
     } catch (error) {
-      console.log("Can't validate image:", error.message);
+      console.error("Can't validate image:", error.message);
 
       setModelError(
-        "Somethimg went wrong while validating the image, Please upload another image!",
+        "Something went wrong while validating the image, Please upload another image!",
       );
 
       return (target.value = "");
@@ -238,6 +238,8 @@ const Home = () => {
 
         case "PROCESSING_REJECTED":
           setModelError(message);
+          setIsProcessing(false);
+          setIsEnhanced("error");
           break;
 
         case "IMAGE_ENHANCED": {
@@ -272,7 +274,10 @@ const Home = () => {
             ctx.drawImage(bitmap, 0, 0);
           } catch (error) {
             console.error("Error occured while drawing image!");
-            return setModelError("Failed to draw image");
+
+            setModelError("Failed to draw image");
+            setIsProcessing(false);
+            setIsEnhanced("error")
           } finally {
             bitmap.close();
           }

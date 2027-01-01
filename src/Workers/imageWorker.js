@@ -1,7 +1,7 @@
 import * as ortWebGPU from "onnxruntime-web/webgpu";
 import * as ortWASM from "onnxruntime-web";
 
-ortWASM.env.wasm.proxy = true;
+// ortWASM.env.wasm.proxy = true;
 ortWASM.env.wasm.numThreads = navigator.hardwareConcurrency;
 
 const MODEL_PATH = "/model/RealESRGAN_x4plus.onnx";
@@ -274,8 +274,7 @@ const enhanceImage = async (file) => {
 
     // Postprocessing
     let postprocessTime,
-      totalTime,
-      enhancedBitmap = null;
+      totalTime;
 
     try {
       const postprocessStart = performance.now();
@@ -360,7 +359,7 @@ self.onmessage = async ({ data }) => {
           self.postMessage({
             type: "PROCESSING_REJECTED",
             requestId,
-            message: "Another image is currently being proceed!",
+            message: "Another image is currently being processed!",
           });
           return;
         }
